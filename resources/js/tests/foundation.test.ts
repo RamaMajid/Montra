@@ -54,10 +54,11 @@ describe('Phase 0 shell navigation and shared state primitives', () => {
             'Savings goals',
             'Analytics',
             'Financial intelligence',
+            'Reports',
             'Workspace',
             'Settings',
         ]);
-        expect(deferredTitles).toEqual(['Reports']);
+        expect(deferredTitles).toEqual([]);
     });
 
     it('renders accessible page header, empty state, and deduplicated error state markup', () => {

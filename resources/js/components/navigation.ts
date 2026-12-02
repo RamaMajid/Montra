@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import analytics from '@/routes/analytics';
 import intelligence from '@/routes/intelligence';
+import reports from '@/routes/reports';
 import savingsGoals from '@/routes/savings-goals';
 import type { NavGroup } from '@/types';
 
@@ -60,9 +61,8 @@ export const navigationGroups: NavGroup[] = [
             },
             {
                 title: 'Reports',
+                href: reports.page.url(),
                 icon: FileChartColumn,
-                disabled: true,
-                hint: 'Frontend Phase 8',
             },
         ],
     },
