@@ -94,6 +94,7 @@ Route::middleware(['auth', 'verified', EnsureActiveWorkspace::class])->group(fun
     Route::delete('savings-goals/{savings_goal}/contributions/{contribution}', [GoalContributionController::class, 'destroy'])->name('savings-goals.contributions.destroy');
 
     // Reports
+    Route::get('reports/page', [ReportController::class, 'page'])->name('reports.page');
     Route::get('reports/{type}', [ReportController::class, 'show'])->whereIn('type', ReportService::TYPES)->name('reports.show');
     Route::get('reports/{type}/export', [ReportController::class, 'export'])->whereIn('type', ReportService::TYPES)->middleware('throttle:20,1')->name('reports.export');
 

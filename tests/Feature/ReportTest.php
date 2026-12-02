@@ -10,6 +10,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
+use App\Services\ReportService;
 use Illuminate\Support\Carbon;
 
 function reportWorkspace(string $role = 'owner'): array
@@ -272,5 +273,97 @@ it('enforces workspace isolation and allows every workspace role to view and exp
                 ->streamedContent()
         );
         expect($csv)->toHaveCount(1);
+    }
+});
+
+it('renders the reports inertia page with default and selected report types and filters', function () {
+    [$user, $workspace] = reportWorkspace();
+    $account = Account::factory()->for($workspace)->create(['initial_balance' => 1000000, 'is_active' => true]);
+    $incomeCat = Category::factory()->for($workspace)->income()->create(['name' => 'Salary']);
+    $expenseCat = Category::factory()->for($workspace)->expense()->create(['name' => 'Food']);
+    reportTx($workspace, $account, $incomeCat, 'income', 5000000, '2026-11-05');
+    reportTx($workspace, $account, $expenseCat, 'expense', 1200000, '2026-11-12');
+
+    $session = ['active_workspace_id' => $workspace->id];
+
+    $this->actingAs($user)
+        ->withSession($session)
+        ->get('/reports/page')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('reports/index', false)
+            ->where('type', 'monthly-summary')
+            ->where('available_types', ReportService::TYPES)
+            ->where('filters', [])
+            ->where('report.report', 'monthly-summary')
+            ->where('report.period.type', 'current_month')
+        );
+
+    foreach (ReportService::TYPES as $type) {
+        $expected = $this->actingAs($user)
+            ->withSession($session)
+            ->getJson("/reports/{$type}?period=custom&date_from=2026-11-01&date_to=2026-11-30")
+            ->assertOk()
+            ->json();
+
+        $this->actingAs($user)
+            ->withSession($session)
+            ->get("/reports/page?type={$type}&period=custom&date_from=2026-11-01&date_to=2026-11-30")
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('reports/index', false)
+                ->where('type', $type)
+                ->where('filters', [
+                    'period' => 'custom',
+                    'date_from' => '2026-11-01',
+                    'date_to' => '2026-11-30',
+                ])
+                ->where('report', $expected)
+            );
+    }
+});
+
+it('validates report type and filters and enforces auth, workspace, and role access on reports page', function () {
+    $this->get('/reports/page')->assertRedirect('/login');
+
+    $unverified = User::factory()->unverified()->create();
+    $this->actingAs($unverified)->get('/reports/page')->assertRedirect('/email/verify');
+
+    [$owner, $workspace] = reportWorkspace();
+    $this->actingAs($owner)
+        ->get('/reports/page')
+        ->assertOk()
+        ->assertSessionHas('active_workspace_id');
+
+    $session = ['active_workspace_id' => $workspace->id];
+    $this->actingAs($owner)
+        ->withSession($session)
+        ->getJson('/reports/page?type=unknown-type')
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('type');
+
+    $this->actingAs($owner)
+        ->withSession($session)
+        ->getJson('/reports/page?period=custom&date_from=2026-11-10&date_to=2026-11-01')
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('date_to');
+
+    [, $foreign] = reportWorkspace();
+    $fAcc = Account::factory()->for($foreign)->create(['initial_balance' => 9000000, 'is_active' => true]);
+    $fCat = Category::factory()->for($foreign)->income()->create(['name' => 'Secret']);
+    reportTx($foreign, $fAcc, $fCat, 'income', 9000000, '2026-11-10');
+
+    foreach (['owner', 'admin', 'member', 'viewer'] as $role) {
+        [$user, $memberWorkspace] = reportWorkspace($role);
+        $this->actingAs($user)
+            ->withSession(['active_workspace_id' => $memberWorkspace->id])
+            ->get("/reports/page?type=income&workspace_id={$foreign->id}")
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('reports/index', false)
+                ->where('type', 'income')
+                ->where('report.rows', [])
+                ->where('report.totals.total_income', '0')
+            );
     }
 });

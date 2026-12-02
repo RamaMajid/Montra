@@ -7,10 +7,29 @@ use App\Models\Workspace;
 use App\Services\ReportService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Response;
+use Illuminate\Validation\Rule;
+use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ReportController extends Controller
 {
+    public function page(DashboardFilterRequest $request, ReportService $reports): InertiaResponse
+    {
+        $typeData = $request->validate([
+            'type' => ['nullable', 'string', Rule::in(ReportService::TYPES)],
+        ]);
+        $type = $typeData['type'] ?? ReportService::TYPES[0];
+        $filters = $request->validated();
+
+        return Inertia::render('reports/index', [
+            'type' => $type,
+            'available_types' => ReportService::TYPES,
+            'filters' => $filters,
+            'report' => $reports->build($this->workspace($request), $type, $filters),
+        ]);
+    }
+
     public function show(DashboardFilterRequest $request, ReportService $reports, string $type): JsonResponse
     {
         return Response::json($reports->build($this->workspace($request), $type, $request->validated()));
