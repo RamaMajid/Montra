@@ -357,6 +357,83 @@ it('enforces goal editing permissions for each workspace role', function (string
     'viewer cannot edit another goal' => ['viewer', false, false],
 ]);
 
+it('renders savings goals inertia page with contract-backed props and workspace isolation', function () {
+    $this->get('/savings-goals/page')->assertRedirect('/login');
+
+    [$owner, $workspace] = savingsWorkspace('owner');
+    [$viewer] = savingsWorkspace('viewer');
+    WorkspaceMember::factory()->for($workspace)->for($viewer)->create(['role' => 'viewer']);
+
+    [$otherUser, $otherWorkspace] = savingsWorkspace('owner');
+    $outsider = User::factory()->create(['email_verified_at' => now()]);
+
+    $activeGoal = SavingsGoal::factory()->for($workspace)->create([
+        'name' => 'Emergency Fund',
+        'target_amount' => 10000000,
+        'status' => 'active',
+        'created_by' => $owner->id,
+    ]);
+    GoalContribution::factory()->for($activeGoal)->create([
+        'amount' => 2500000,
+        'created_by' => $owner->id,
+    ]);
+
+    SavingsGoal::factory()->for($workspace)->create([
+        'name' => 'Archived Goal',
+        'target_amount' => 5000000,
+        'status' => 'archived',
+        'created_by' => $owner->id,
+    ]);
+
+    SavingsGoal::factory()->for($otherWorkspace)->create([
+        'name' => 'Other Workspace Goal',
+        'target_amount' => 9000000,
+        'created_by' => $otherUser->id,
+    ]);
+
+    // Outsider with another workspace ID in session falls back to their own empty personal workspace
+    $this->actingAs($outsider)
+        ->withSession(['active_workspace_id' => $workspace->id])
+        ->get('/savings-goals/page')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('savings-goals/index', false)
+            ->where('summary.total_goals', 0)
+            ->has('goals', 0)
+        );
+
+    $json = $this->actingAs($owner)
+        ->withSession(['active_workspace_id' => $workspace->id])
+        ->getJson('/savings-goals?status=active')
+        ->assertOk()
+        ->json();
+
+    $this->actingAs($owner)
+        ->withSession(['active_workspace_id' => $workspace->id])
+        ->get("/savings-goals/page?status=active&workspace_id={$otherWorkspace->id}")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('savings-goals/index', false)
+            ->where('summary', $json['summary'])
+            ->where('goals', $json['goals'])
+            ->where('can_create', true)
+            ->where('filters.status', 'active')
+        );
+
+    $this->actingAs($viewer)
+        ->withSession(['active_workspace_id' => $workspace->id])
+        ->get('/savings-goals/page')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('savings-goals/index', false)
+            ->where('can_create', false)
+            ->where('filters.status', null)
+            ->has('goals', 2)
+            ->where('goals.0.can_edit', false)
+            ->where('goals.0.can_archive', false)
+        );
+});
+
 it('handles large integer monetary amounts safely', function () {
     [$user, $workspace] = savingsWorkspace();
     $largeTarget = 1000000000000; // 1 Triliun IDR

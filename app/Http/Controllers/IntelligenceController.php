@@ -7,8 +7,11 @@ use App\Models\Workspace;
 use App\Services\Intelligence\InsightEngine;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Response;
+use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 
 class IntelligenceController extends Controller
 {
@@ -29,6 +32,34 @@ class IntelligenceController extends Controller
         // Always run idempotent evaluation to ensure fresh events/thresholds are captured
         $allInsights = $engine->evaluateWorkspace($workspace);
 
+        return Response::json($this->payload($workspace, $request, $engine, $allInsights));
+    }
+
+    public function page(Request $request, InsightEngine $engine): InertiaResponse
+    {
+        $workspace = $this->activeWorkspace($request);
+        $allInsights = $engine->getInsights($workspace);
+
+        $ruleKey = $request->query('rule_key');
+        $severity = $request->query('severity');
+        $isRead = $request->query('is_read');
+
+        return Inertia::render('intelligence/index', [
+            ...$this->payload($workspace, $request, $engine, $allInsights),
+            'filters' => [
+                'rule_key' => is_string($ruleKey) && $ruleKey !== '' ? $ruleKey : null,
+                'severity' => in_array($severity, ['info', 'warning', 'critical'], true) ? $severity : null,
+                'is_read' => $isRead !== null && $isRead !== '' ? (string) $isRead : null,
+            ],
+        ]);
+    }
+
+    /**
+     * @param  Collection<int, FinancialInsight>  $allInsights
+     * @return array<string, mixed>
+     */
+    private function payload(Workspace $workspace, Request $request, InsightEngine $engine, Collection $allInsights): array
+    {
         $filters = [
             'rule_key' => $request->query('rule_key'),
             'severity' => $request->query('severity'),
@@ -59,7 +90,7 @@ class IntelligenceController extends Controller
             'generated_at' => $item->generated_at->toIso8601String(),
         ])->all();
 
-        return Response::json([
+        return [
             'summary' => [
                 'total_insights' => $allInsights->count(),
                 'unread_insights' => $unreadCount,
@@ -67,7 +98,7 @@ class IntelligenceController extends Controller
             ],
             'insights' => $data,
             'notice' => 'Financial insights are deterministic, explainable rule-based calculations and do not constitute financial or investment advice.',
-        ]);
+        ];
     }
 
     public function markAsRead(Request $request, FinancialInsight $insight, InsightEngine $engine): JsonResponse

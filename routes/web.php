@@ -81,6 +81,7 @@ Route::middleware(['auth', 'verified', EnsureActiveWorkspace::class])->group(fun
     Route::delete('transactions/{transaction}', [TransactionController::class, 'destroy'])->name('transactions.destroy');
 
     // Savings Goals
+    Route::get('savings-goals/page', [SavingsGoalController::class, 'page'])->name('savings-goals.page');
     Route::get('savings-goals', [SavingsGoalController::class, 'index'])->name('savings-goals.index');
     Route::post('savings-goals', [SavingsGoalController::class, 'store'])->name('savings-goals.store');
     Route::get('savings-goals/{savings_goal}', [SavingsGoalController::class, 'show'])->name('savings-goals.show');
@@ -97,6 +98,7 @@ Route::middleware(['auth', 'verified', EnsureActiveWorkspace::class])->group(fun
     Route::get('reports/{type}/export', [ReportController::class, 'export'])->whereIn('type', ReportService::TYPES)->middleware('throttle:20,1')->name('reports.export');
 
     // Intelligence
+    Route::get('intelligence/page', [IntelligenceController::class, 'page'])->name('intelligence.page');
     Route::get('intelligence', [IntelligenceController::class, 'index'])->name('intelligence.index');
     Route::patch('intelligence/{insight}/read', [IntelligenceController::class, 'markAsRead'])->name('intelligence.read');
     Route::post('intelligence/read-all', [IntelligenceController::class, 'markAllAsRead'])->name('intelligence.read-all');

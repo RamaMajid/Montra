@@ -12,6 +12,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Response;
+use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 
 class SavingsGoalController extends Controller
 {
@@ -26,6 +28,26 @@ class SavingsGoalController extends Controller
     }
 
     public function index(Request $request, SavingsGoalService $service): JsonResponse
+    {
+        return Response::json($this->payload($request, $service));
+    }
+
+    public function page(Request $request, SavingsGoalService $service): InertiaResponse
+    {
+        $statusFilter = $request->query('status');
+
+        return Inertia::render('savings-goals/index', [
+            ...$this->payload($request, $service),
+            'filters' => [
+                'status' => in_array($statusFilter, ['active', 'completed', 'archived'], true) ? $statusFilter : null,
+            ],
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function payload(Request $request, SavingsGoalService $service): array
     {
         $workspace = $this->activeWorkspace($request);
         $statusFilter = $request->query('status');
@@ -58,11 +80,11 @@ class SavingsGoalController extends Controller
             'progress' => $progressList[$goal->id] ?? null,
         ])->all();
 
-        return Response::json([
+        return [
             'summary' => $summary,
             'goals' => $data,
             'can_create' => Gate::allows('create', [SavingsGoal::class, $workspace]),
-        ]);
+        ];
     }
 
     public function store(SavingsGoalRequest $request, ManageSavingsGoal $action, SavingsGoalService $service): JsonResponse

@@ -283,3 +283,90 @@ it('insight evaluation does not mutate financial data', function () {
     expect(Transaction::count())->toBe($txCountBefore)
         ->and($account->fresh()->initial_balance)->toBe($accountBalanceBefore);
 });
+
+it('renders intelligence inertia page without regenerating insights and preserves workspace isolation', function () {
+    $this->get('/intelligence/page')->assertRedirect('/login');
+
+    [$user, $workspace] = intelligenceWorkspace();
+    [$otherUser, $otherWorkspace] = intelligenceWorkspace();
+    $outsider = User::factory()->create(['email_verified_at' => now()]);
+
+    // Create income transaction in October that would generate income_zero if evaluateWorkspace ran
+    $incomeCat = Category::factory()->for($workspace)->income()->create();
+    intelTransaction($workspace, 'income', 5000000, '2026-10-10', $incomeCat);
+
+    // Pre-existing stored insights in current workspace and another workspace
+    $readInsight = FinancialInsight::factory()->for($workspace)->create([
+        'rule_key' => 'budget_warning',
+        'severity' => 'warning',
+        'is_read' => true,
+        'title' => 'Existing Read Insight',
+    ]);
+    $unreadInsight = FinancialInsight::factory()->for($workspace)->create([
+        'rule_key' => 'spending_increase',
+        'severity' => 'info',
+        'is_read' => false,
+        'title' => 'Existing Unread Insight',
+    ]);
+    FinancialInsight::factory()->for($otherWorkspace)->create([
+        'title' => 'Other Workspace Insight',
+    ]);
+
+    // Outsider with another workspace ID in session falls back to their own empty personal workspace
+    $this->actingAs($outsider)
+        ->withSession(['active_workspace_id' => $workspace->id])
+        ->get('/intelligence/page')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('intelligence/index', false)
+            ->where('summary.total_insights', 0)
+            ->has('insights', 0)
+        );
+
+    // Opening page must NOT regenerate insights (no income_zero created) and must preserve read state
+    $this->actingAs($user)
+        ->withSession(['active_workspace_id' => $workspace->id])
+        ->get("/intelligence/page?workspace_id={$otherWorkspace->id}")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('intelligence/index', false)
+            ->where('summary.total_insights', 2)
+            ->where('summary.unread_insights', 1)
+            ->where('summary.by_severity.warning', 1)
+            ->where('summary.by_severity.info', 1)
+            ->where('summary.by_severity.critical', 0)
+            ->has('insights', 2)
+            ->where('filters.rule_key', null)
+            ->where('filters.severity', null)
+            ->where('filters.is_read', null)
+            ->has('notice')
+        );
+
+    expect(FinancialInsight::where('workspace_id', $workspace->id)->count())->toBe(2)
+        ->and($readInsight->fresh()->is_read)->toBeTrue()
+        ->and($unreadInsight->fresh()->is_read)->toBeFalse();
+
+    // Filters work on the Inertia page
+    $this->actingAs($user)
+        ->withSession(['active_workspace_id' => $workspace->id])
+        ->get('/intelligence/page?severity=warning&is_read=true')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('intelligence/index', false)
+            ->where('summary.total_insights', 2)
+            ->where('summary.unread_insights', 1)
+            ->has('insights', 1)
+            ->where('insights.0.id', $readInsight->id)
+            ->where('insights.0.is_read', true)
+            ->where('filters.severity', 'warning')
+            ->where('filters.is_read', 'true')
+        );
+
+    // Existing JSON endpoint remains backward-compatible and still evaluates
+    $this->actingAs($user)
+        ->withSession(['active_workspace_id' => $workspace->id])
+        ->getJson('/intelligence?rule_key=income_zero')
+        ->assertOk()
+        ->assertJsonCount(1, 'insights')
+        ->assertJsonPath('insights.0.rule_key', 'income_zero');
+});
