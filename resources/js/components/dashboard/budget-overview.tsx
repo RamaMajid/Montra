@@ -1,6 +1,11 @@
 import { Target } from 'lucide-react';
 import { EmptyState } from '@/components/empty-state';
-import { formatDateId, formatIdr, formatPercent } from '@/lib/format-currency';
+import {
+    formatDateId,
+    formatIdr,
+    formatPercent,
+    ratio,
+} from '@/lib/format-currency';
 import { barWidth } from './expense-breakdown';
 import { DashboardSection } from './dashboard-section';
 import type { BudgetItem, BudgetWarning } from './types';
@@ -67,12 +72,17 @@ export function BudgetOverview({ budgets }: { budgets: BudgetItem[] }) {
                                     aria-label={`${budget.name} utilization`}
                                     aria-valuemin={0}
                                     aria-valuemax={100}
-                                    aria-valuenow={Math.min(
-                                        100,
-                                        Number.parseFloat(
-                                            budget.utilization ?? '0',
-                                        ) || 0,
-                                    )}
+                                    aria-valuenow={
+                                        budget.total_amount === '0'
+                                            ? 0
+                                            : Math.min(
+                                                  100,
+                                                  ratio(
+                                                      budget.actual_amount,
+                                                      budget.total_amount,
+                                                  ) * 100,
+                                              )
+                                    }
                                     aria-valuetext={`${formatPercent(budget.utilization)}, ${style.label}`}
                                 >
                                     <div

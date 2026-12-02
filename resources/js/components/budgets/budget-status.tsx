@@ -125,7 +125,7 @@ export function BudgetProgressBar({
                 className="h-2 w-full overflow-hidden rounded-full bg-muted"
             >
                 <div
-                    className={`h-full rounded-full transition-[width] ${meta.fillClassName}`}
+                    className={`h-full rounded-full transition-[width] motion-reduce:transition-none ${meta.fillClassName}`}
                     style={{ width: `${safePercentage}%` }}
                 />
             </div>

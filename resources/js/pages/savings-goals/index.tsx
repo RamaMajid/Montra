@@ -198,7 +198,7 @@ export default function SavingsGoalsIndex({
                                 className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-secondary"
                             >
                                 <div
-                                    className="h-full rounded-full bg-primary"
+                                    className="h-full rounded-full bg-primary motion-reduce:transition-none"
                                     style={{
                                         width: `${Math.round(totalSavedRatio * 100)}%`,
                                     }}

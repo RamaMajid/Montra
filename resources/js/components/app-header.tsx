@@ -78,11 +78,16 @@ export function AppHeader({ breadcrumbs = [] }: Props) {
                         <Sheet>
                             <SheetTrigger asChild>
                                 <Button
+                                    type="button"
                                     variant="ghost"
                                     size="icon"
                                     className="mr-2 h-[34px] w-[34px]"
+                                    aria-label="Open navigation menu"
                                 >
-                                    <Menu className="h-5 w-5" />
+                                    <Menu
+                                        aria-hidden="true"
+                                        className="h-5 w-5"
+                                    />
                                 </Button>
                             </SheetTrigger>
                             <SheetContent
@@ -179,11 +184,16 @@ export function AppHeader({ breadcrumbs = [] }: Props) {
                     <div className="ml-auto flex items-center space-x-2">
                         <div className="relative flex items-center space-x-1">
                             <Button
+                                type="button"
                                 variant="ghost"
                                 size="icon"
                                 className="group h-9 w-9 cursor-pointer"
+                                aria-label="Search"
                             >
-                                <Search className="!size-5 opacity-80 group-hover:opacity-100" />
+                                <Search
+                                    aria-hidden="true"
+                                    className="!size-5 opacity-80 group-hover:opacity-100"
+                                />
                             </Button>
                             <div className="ml-1 hidden gap-1 lg:flex">
                                 {rightNavItems.map((item) => (

@@ -332,7 +332,7 @@ export function GoalContributionsDialog({
                                     className="mt-3 h-2 w-full overflow-hidden rounded-full bg-secondary"
                                 >
                                     <div
-                                        className="h-full rounded-full bg-primary transition-[width]"
+                                        className="h-full rounded-full bg-primary transition-[width] motion-reduce:transition-none"
                                         style={{
                                             width: `${Math.round(progressRatio * 100)}%`,
                                         }}
