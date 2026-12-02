@@ -12,6 +12,8 @@ import {
     Upload,
 } from 'lucide-react';
 import analytics from '@/routes/analytics';
+import intelligence from '@/routes/intelligence';
+import savingsGoals from '@/routes/savings-goals';
 import type { NavGroup } from '@/types';
 
 export const navigationGroups: NavGroup[] = [
@@ -38,9 +40,8 @@ export const navigationGroups: NavGroup[] = [
         items: [
             {
                 title: 'Savings goals',
+                href: savingsGoals.page.url(),
                 icon: PiggyBank,
-                disabled: true,
-                hint: 'Frontend Phase 7',
             },
         ],
     },
@@ -54,9 +55,8 @@ export const navigationGroups: NavGroup[] = [
             },
             {
                 title: 'Financial intelligence',
+                href: intelligence.page.url(),
                 icon: Lightbulb,
-                disabled: true,
-                hint: 'Frontend Phase 7',
             },
             {
                 title: 'Reports',
