@@ -44,7 +44,7 @@ export default function Profile({
                     }}
                     className="space-y-6"
                 >
-                    {({ processing, errors }) => (
+                    {({ processing, errors, recentlySuccessful }) => (
                         <>
                             <div className="grid gap-2">
                                 <Label htmlFor="name">Name</Label>
@@ -57,9 +57,16 @@ export default function Profile({
                                     required
                                     autoComplete="name"
                                     placeholder="Full name"
+                                    aria-invalid={Boolean(errors.name)}
+                                    aria-describedby={
+                                        errors.name
+                                            ? 'profile-name-error'
+                                            : undefined
+                                    }
                                 />
 
                                 <InputError
+                                    id="profile-name-error"
                                     className="mt-2"
                                     message={errors.name}
                                 />
@@ -77,9 +84,16 @@ export default function Profile({
                                     required
                                     autoComplete="username"
                                     placeholder="Email address"
+                                    aria-invalid={Boolean(errors.email)}
+                                    aria-describedby={
+                                        errors.email
+                                            ? 'profile-email-error'
+                                            : undefined
+                                    }
                                 />
 
                                 <InputError
+                                    id="profile-email-error"
                                     className="mt-2"
                                     message={errors.email}
                                 />
@@ -102,7 +116,11 @@ export default function Profile({
 
                                         {status ===
                                             'verification-link-sent' && (
-                                            <div className="mt-2 text-sm font-medium text-green-600">
+                                            <div
+                                                role="status"
+                                                aria-live="polite"
+                                                className="text-mint mt-2 text-sm font-medium"
+                                            >
                                                 A new verification link has been
                                                 sent to your email address.
                                             </div>
@@ -112,11 +130,21 @@ export default function Profile({
 
                             <div className="flex items-center gap-4">
                                 <Button
+                                    type="submit"
                                     disabled={processing}
                                     data-test="update-profile-button"
                                 >
                                     Save
                                 </Button>
+                                {recentlySuccessful && (
+                                    <p
+                                        role="status"
+                                        aria-live="polite"
+                                        className="text-mint text-sm"
+                                    >
+                                        Profile updated.
+                                    </p>
+                                )}
                             </div>
                         </>
                     )}

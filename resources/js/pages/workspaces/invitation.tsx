@@ -1,6 +1,9 @@
-import { Form, Head } from '@inertiajs/react';
+import { Form, Head, Link } from '@inertiajs/react';
+import WorkspaceInvitationController from '@/actions/App/Http/Controllers/WorkspaceInvitationController';
+import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
-import AppLayout from '@/layouts/app-layout';
+import { Spinner } from '@/components/ui/spinner';
+import workspacesRoutes from '@/routes/workspaces';
 
 export default function Invitation({
     token,
@@ -10,28 +13,37 @@ export default function Invitation({
     workspaceName: string;
 }) {
     return (
-        <AppLayout>
+        <>
             <Head title="Accept invitation" />
-            <main className="mx-auto max-w-xl p-8">
-                <section className="rounded-xl border bg-card p-6">
-                    <p className="text-sm text-muted-foreground">
-                        Workspace invitation
-                    </p>
-                    <h1 className="mt-2 text-2xl font-semibold">
-                        Join {workspaceName}
-                    </h1>
-                    <p className="mt-3 text-muted-foreground">
-                        Confirm to join using your signed-in email address.
-                    </p>
+            <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-10 sm:px-6">
+                <PageHeader
+                    eyebrow="Workspace invitation"
+                    title={`Join ${workspaceName}`}
+                    description="Confirm to join this family workspace using your signed-in email address."
+                />
+                <section className="rounded-lg border border-border bg-card p-6">
                     <Form
-                        action={`/invitations/${encodeURIComponent(token)}/accept`}
-                        method="post"
-                        className="mt-6"
+                        {...WorkspaceInvitationController.accept.form(token)}
+                        className="flex flex-wrap items-center gap-3"
                     >
-                        <Button>Join workspace</Button>
+                        {({ processing }) => (
+                            <>
+                                <Button type="submit" disabled={processing}>
+                                    {processing && (
+                                        <Spinner className="size-4" />
+                                    )}
+                                    Join workspace
+                                </Button>
+                                <Button asChild variant="outline">
+                                    <Link href={workspacesRoutes.index.url()}>
+                                        Back to workspaces
+                                    </Link>
+                                </Button>
+                            </>
+                        )}
                     </Form>
                 </section>
-            </main>
-        </AppLayout>
+            </div>
+        </>
     );
 }
