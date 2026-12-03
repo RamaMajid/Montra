@@ -4,6 +4,10 @@
 /public/build
 /public/fonts-manifest.dev.json
 /public/hot
+/playwright-report
+/playwright-results
+/playwright-results/auth.json
+/test-results
 /public/storage
 /storage/*.key
 /storage/pail
