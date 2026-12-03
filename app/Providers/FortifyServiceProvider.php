@@ -86,5 +86,9 @@ class FortifyServiceProvider extends ServiceProvider
             return Limit::perMinute(5)->by($throttleKey);
         });
 
+        RateLimiter::for('workspace-invitations', function (Request $request) {
+            return Limit::perMinute(10)->by('user:'.$request->user()->id.'|ip:'.$request->ip());
+        });
+
     }
 }

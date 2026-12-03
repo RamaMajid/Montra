@@ -95,7 +95,10 @@ class ManageWorkspace
             $actorMember = $ws->membershipFor($actor);
             /** @var WorkspaceMember $target */
             $target = WorkspaceMember::query()->whereKey($member->id)->lockForUpdate()->firstOrFail();
-            if ($target->workspace_id !== $ws->id || $target->role === 'owner' || $target->user_id === $actor->id) {
+            if ((int) $target->workspace_id !== (int) $ws->id) {
+                throw new HttpException(404);
+            }
+            if ($target->role === 'owner' || $target->user_id === $actor->id) {
                 throw new HttpException(403);
             }
             if (! $actorMember || ! in_array($actorMember->role, ['owner', 'admin'], true)) {
@@ -113,7 +116,10 @@ class ManageWorkspace
             $actorMember = $ws->membershipFor($actor);
             /** @var WorkspaceMember $target */
             $target = WorkspaceMember::query()->whereKey($member->id)->lockForUpdate()->firstOrFail();
-            if ($target->workspace_id !== $ws->id || $target->role === 'owner' || $target->user_id === $actor->id) {
+            if ((int) $target->workspace_id !== (int) $ws->id) {
+                throw new HttpException(404);
+            }
+            if ($target->role === 'owner' || $target->user_id === $actor->id) {
                 throw new HttpException(403);
             }
             if (! $actorMember || ! in_array($actorMember->role, ['owner', 'admin'], true)) {
@@ -134,7 +140,10 @@ class ManageWorkspace
             $currentOwner = $ws->membershipFor($actor);
             /** @var WorkspaceMember $target */
             $target = WorkspaceMember::query()->whereKey($newOwnerMember->id)->lockForUpdate()->firstOrFail();
-            if ($target->workspace_id !== $ws->id || $target->user_id === $actor->id || ! $currentOwner) {
+            if ((int) $target->workspace_id !== (int) $ws->id) {
+                throw new HttpException(404);
+            }
+            if ($target->user_id === $actor->id || ! $currentOwner) {
                 throw new HttpException(403);
             }
             $ws->update(['owner_id' => $target->user_id]);

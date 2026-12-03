@@ -80,7 +80,8 @@ class FinancialAnalyticsService
             ")
             ->where('workspace_id', $workspace->id)
             ->whereNull('deleted_at')
-            ->whereBetween('transaction_date', [$startStr, $endStr])
+            ->whereDate('transaction_date', '>=', $startStr)
+            ->whereDate('transaction_date', '<=', $endStr)
             ->first();
 
         $totalIncome = AccountBalanceService::parseBigInt($aggregates->total_income ?? 0);
@@ -163,7 +164,8 @@ class FinancialAnalyticsService
                 ")
                 ->where('workspace_id', $workspace->id)
                 ->whereNull('deleted_at')
-                ->whereBetween('transaction_date', [$startStr, $endStr])
+                ->whereDate('transaction_date', '>=', $startStr)
+                ->whereDate('transaction_date', '<=', $endStr)
                 ->groupBy('interval_key')
                 ->get()
                 ->keyBy('interval_key');
@@ -200,7 +202,8 @@ class FinancialAnalyticsService
             ")
             ->where('workspace_id', $workspace->id)
             ->whereNull('deleted_at')
-            ->whereBetween('transaction_date', [$startStr, $endStr])
+            ->whereDate('transaction_date', '>=', $startStr)
+            ->whereDate('transaction_date', '<=', $endStr)
             ->groupBy('transaction_date')
             ->get()
             ->keyBy(fn ($item): string => Carbon::parse((string) $item->transaction_date)->format('Y-m-d'));
@@ -240,7 +243,8 @@ class FinancialAnalyticsService
             ->where('workspace_id', $workspace->id)
             ->where('type', 'expense')
             ->whereNull('deleted_at')
-            ->whereBetween('transaction_date', [$startStr, $endStr])
+            ->whereDate('transaction_date', '>=', $startStr)
+            ->whereDate('transaction_date', '<=', $endStr)
             ->groupBy('category_id')
             ->orderByDesc('total_amount')
             ->orderBy('category_id')
@@ -503,7 +507,8 @@ class FinancialAnalyticsService
             ->where('workspace_id', $workspace->id)
             ->where('type', 'expense')
             ->whereNull('deleted_at')
-            ->whereBetween('transaction_date', [$startStr, $endStr])
+            ->whereDate('transaction_date', '>=', $startStr)
+            ->whereDate('transaction_date', '<=', $endStr)
             ->groupBy('category_id', 'interval_key')
             ->get();
 
@@ -523,7 +528,7 @@ class FinancialAnalyticsService
         $grouped = [];
         foreach ($rows as $row) {
             $catId = (int) $row->category_id;
-            $interval = (string) (is_string($row->interval_key) ? $row->interval_key : Carbon::parse((string) $row->interval_key)->format('Y-m-d'));
+            $interval = Carbon::parse((string) $row->interval_key)->format($groupByMonth ? 'Y-m' : 'Y-m-d');
             $grouped[$catId][$interval] = AccountBalanceService::parseBigInt($row->total_amount);
         }
 
@@ -570,6 +575,36 @@ class FinancialAnalyticsService
                 'savings_rate' => $this->percentage($net, $inc),
             ];
         }, $points);
+    }
+
+    /**
+     * Calculate safe decimal percentage string with 2 decimal places (without floats).
+     */
+    public function percentageDecimal(string|int $numerator, string|int $denominator): ?string
+    {
+        if (AccountBalanceService::compareDecimal($denominator, '0') === 0) {
+            return null;
+        }
+
+        $negative = str_starts_with((string) $numerator, '-');
+        $absoluteNumerator = ltrim((string) $numerator, '-');
+        $scaled = AccountBalanceService::multiplyDecimal($absoluteNumerator, '10000');
+        $rounded = AccountBalanceService::divideDecimal(
+            AccountBalanceService::addDecimal(
+                $scaled,
+                AccountBalanceService::divideDecimal($denominator, '2'),
+            ),
+            $denominator,
+        );
+        $whole = AccountBalanceService::divideDecimal($rounded, '100');
+        $fraction = substr('00'.AccountBalanceService::subtractDecimal(
+            $rounded,
+            AccountBalanceService::multiplyDecimal($whole, '100'),
+        ), -2);
+        $fraction = rtrim($fraction, '0');
+        $result = $whole.($fraction === '' ? '' : '.'.$fraction);
+
+        return $negative && $result !== '0' ? '-'.$result : $result;
     }
 
     /**

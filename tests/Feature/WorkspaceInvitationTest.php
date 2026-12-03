@@ -28,6 +28,23 @@ it('creates hashed email-bound single-use invitation', function () {
         ->and($invitation->token_hash)->not->toBe('');
 });
 
+it('throttles invitation creation per authorized actor', function () {
+    [$owner, $workspace] = familyWorkspaceWithOwner();
+
+    for ($index = 0; $index < 10; $index++) {
+        $response = $this->actingAs($owner)->post("/workspaces/{$workspace->id}/invitations", [
+            'email' => "invitee{$index}@example.test",
+            'role' => 'member',
+        ]);
+        expect($response->status())->toBe(302);
+    }
+
+    $this->actingAs($owner)->post("/workspaces/{$workspace->id}/invitations", [
+        'email' => 'blocked@example.test',
+        'role' => 'member',
+    ])->assertTooManyRequests();
+});
+
 it('accepts invitation only for invited email and only once', function () {
     [$owner, $workspace] = familyWorkspaceWithOwner();
     [, $token] = app(ManageWorkspace::class)->invite($owner, $workspace, ['email' => 'invitee@example.test', 'role' => 'member']);

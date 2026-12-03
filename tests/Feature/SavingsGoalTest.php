@@ -77,6 +77,53 @@ it('lists savings goals with progress and summary', function () {
         ->assertJsonCount(2, 'goals');
 });
 
+it('summarizes maximum BIGINT goals without overflow', function () {
+    [$user, $workspace] = savingsWorkspace();
+    $maximum = PHP_INT_MAX;
+
+    $goal1 = SavingsGoal::factory()->for($workspace)->create([
+        'created_by' => $user->id,
+        'target_amount' => $maximum,
+    ]);
+    $goal2 = SavingsGoal::factory()->for($workspace)->create([
+        'created_by' => $user->id,
+        'target_amount' => $maximum,
+    ]);
+    GoalContribution::factory()->for($goal1)->create([
+        'created_by' => $user->id,
+        'amount' => $maximum,
+    ]);
+    GoalContribution::factory()->for($goal1)->create([
+        'created_by' => $user->id,
+        'amount' => 1,
+    ]);
+
+    $response = $this->actingAs($user)->withSession(['active_workspace_id' => $workspace->id])
+        ->getJson('/savings-goals');
+
+    $response->assertOk()
+        ->assertJsonPath('summary.total_target_amount', '18446744073709551614')
+        ->assertJsonPath('summary.total_saved_amount', '9223372036854775808')
+        ->assertJsonPath('goals.0.progress.remaining_amount', '0')
+        ->assertJsonPath('goals.0.progress.progress_percentage', '100');
+});
+
+it('excludes archived goals from workspace summary counts and amounts', function () {
+    [$user, $workspace] = savingsWorkspace();
+    SavingsGoal::factory()->for($workspace)->create(['created_by' => $user->id, 'target_amount' => 1000000]);
+    SavingsGoal::factory()->for($workspace)->archived()->create(['created_by' => $user->id, 'target_amount' => 2000000]);
+
+    $summary = app(SavingsGoalService::class)->getWorkspaceSummary($workspace);
+
+    expect($summary)->toMatchArray([
+        'total_goals' => 1,
+        'active_goals' => 1,
+        'completed_goals' => 0,
+        'total_target_amount' => '1000000',
+        'total_saved_amount' => '0',
+    ]);
+});
+
 it('shows savings goal detail with contribution history', function () {
     [$user, $workspace] = savingsWorkspace();
     $goal = SavingsGoal::factory()->for($workspace)->create([

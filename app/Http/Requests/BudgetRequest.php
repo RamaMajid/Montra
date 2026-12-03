@@ -44,8 +44,25 @@ class BudgetRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'max:255'],
             'period_start' => ['required', 'date_format:Y-m-d', function (string $attribute, mixed $value, Closure $fail): void {
-                if (is_string($value) && ! str_ends_with($value, '-01')) {
+                if (! is_string($value)) {
+                    return;
+                }
+                if (! str_ends_with($value, '-01')) {
                     $fail('Budget period must start on the first day of a calendar month.');
+
+                    return;
+                }
+
+                $query = Budget::query()
+                    ->where('workspace_id', (int) $this->session()->get('active_workspace_id'))
+                    ->where('period_start', $value)
+                    ->where('status', 'active');
+                $budget = $this->route('budget');
+                if ($budget instanceof Budget) {
+                    $query->where($budget->getKeyName(), '<>', $budget->getKey());
+                }
+                if ($query->exists()) {
+                    $fail('An active budget already exists for this workspace and month.');
                 }
             }],
             'period_end' => ['required', 'date_format:Y-m-d', 'after_or_equal:period_start', function (string $attribute, mixed $value, Closure $fail): void {

@@ -42,6 +42,118 @@ class AccountBalanceService
     }
 
     /**
+     * Add non-negative decimal monetary values without PHP integer overflow.
+     */
+    public static function addDecimal(string|int $a, string|int $b): string
+    {
+        $left = self::normalizeDecimal($a);
+        $right = self::normalizeDecimal($b);
+        $carry = 0;
+        $result = '';
+        $leftIndex = strlen($left) - 1;
+        $rightIndex = strlen($right) - 1;
+
+        while ($leftIndex >= 0 || $rightIndex >= 0 || $carry > 0) {
+            $sum = $carry + ($leftIndex >= 0 ? (int) $left[$leftIndex--] : 0) + ($rightIndex >= 0 ? (int) $right[$rightIndex--] : 0);
+            $result = (string) ($sum % 10).$result;
+            $carry = intdiv($sum, 10);
+        }
+
+        return ltrim($result, '0') ?: '0';
+    }
+
+    /**
+     * Multiply a non-negative decimal monetary value by a small integer.
+     */
+    public static function multiplyDecimal(string|int $value, string|int $multiplier): string
+    {
+        $left = self::normalizeDecimal($value);
+        $right = self::normalizeDecimal($multiplier);
+        $result = '0';
+
+        for ($index = strlen($right) - 1, $zeros = 0; $index >= 0; $index--, $zeros++) {
+            $digit = (int) $right[$index];
+            if ($digit === 0) {
+                continue;
+            }
+            $partial = '0';
+            for ($count = 0; $count < $digit; $count++) {
+                $partial = self::addDecimal($partial, $left);
+            }
+            $result = self::addDecimal($result, $partial.str_repeat('0', $zeros));
+        }
+
+        return $result;
+    }
+
+    /**
+     * Divide non-negative decimal values and return the integer quotient.
+     */
+    public static function divideDecimal(string|int $numerator, string|int $denominator): string
+    {
+        if (self::compareDecimal($denominator, '0') === 0) {
+            throw new OverflowException('Decimal monetary division by zero.');
+        }
+
+        $remainder = '0';
+        $quotient = '';
+        $divisor = self::normalizeDecimal($denominator);
+
+        foreach (str_split(self::normalizeDecimal($numerator)) as $digit) {
+            $remainder = self::addDecimal(self::multiplyDecimal($remainder, 10), (int) $digit);
+            $quotientDigit = 0;
+            while (self::compareDecimal($remainder, $divisor) >= 0) {
+                $remainder = self::subtractDecimal($remainder, $divisor);
+                $quotientDigit++;
+            }
+            $quotient .= (string) $quotientDigit;
+        }
+
+        return ltrim($quotient, '0') ?: '0';
+    }
+
+    /**
+     * Compare non-negative decimal monetary values.
+     */
+    public static function compareDecimal(string|int $a, string|int $b): int
+    {
+        $left = self::normalizeDecimal($a);
+        $right = self::normalizeDecimal($b);
+
+        return strlen($left) <=> strlen($right) ?: ($left <=> $right);
+    }
+
+    /**
+     * Subtract a non-negative decimal value from a larger non-negative value.
+     */
+    public static function subtractDecimal(string|int $a, string|int $b): string
+    {
+        if (self::compareDecimal($a, $b) < 0) {
+            throw new OverflowException('Decimal monetary subtraction would become negative.');
+        }
+
+        $left = self::normalizeDecimal($a);
+        $right = self::normalizeDecimal($b);
+        $borrow = 0;
+        $result = '';
+        $leftIndex = strlen($left) - 1;
+        $rightIndex = strlen($right) - 1;
+
+        while ($leftIndex >= 0) {
+            $digit = (int) $left[$leftIndex--] - $borrow - ($rightIndex >= 0 ? (int) $right[$rightIndex--] : 0);
+            if ($digit < 0) {
+                $digit += 10;
+                $borrow = 1;
+            } else {
+                $borrow = 0;
+            }
+            $result = (string) $digit.$result;
+        }
+
+        return ltrim($result, '0') ?: '0';
+    }
+
+    /**
      * Safely parse a database BIGINT aggregate into a PHP integer.
      */
     public static function parseBigInt(mixed $value): int
@@ -60,6 +172,20 @@ class AccountBalanceService
         }
 
         return (int) $str;
+    }
+
+    /**
+     * Normalize non-negative decimal input.
+     */
+    private static function normalizeDecimal(string|int $value): string
+    {
+        $normalized = ltrim((string) $value, '0') ?: '0';
+
+        if (! preg_match('/\A\d+\z/', $normalized)) {
+            throw new OverflowException('Invalid non-negative decimal monetary value.');
+        }
+
+        return $normalized;
     }
 
     /**

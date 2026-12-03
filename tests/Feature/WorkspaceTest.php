@@ -61,6 +61,18 @@ it('rejects selecting another users workspace as active', function () {
     $this->actingAs($user)->post('/workspaces/active', ['workspace_id' => $workspace->id])->assertNotFound();
 });
 
+it('does not distinguish nonexistent and foreign workspace IDs when switching active workspace', function () {
+    $user = User::factory()->create(['email_verified_at' => now()]);
+    $other = User::factory()->create(['email_verified_at' => now()]);
+    $workspace = Workspace::factory()->for($other, 'owner')->create();
+    WorkspaceMember::factory()->owner()->for($workspace)->for($other)->create();
+
+    $foreign = $this->actingAs($user)->post('/workspaces/active', ['workspace_id' => $workspace->id]);
+    $missing = $this->actingAs($user)->post('/workspaces/active', ['workspace_id' => $workspace->id + 99999]);
+
+    expect($foreign->status())->toBe(404)->and($missing->status())->toBe(404);
+});
+
 it('transfers family workspace ownership and updates former owner to admin', function () {
     $owner = User::factory()->create(['email_verified_at' => now()]);
     $workspace = Workspace::factory()->family()->for($owner, 'owner')->create();

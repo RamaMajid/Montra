@@ -52,60 +52,75 @@ class ProcessImportBatch implements ShouldQueue
         if (! $claimed) {
             return;
         }
-        $batch->rows()->whereIn('status', ['valid', 'failed'])->orderBy('id')->chunkById(config('imports.chunk_size'), function ($rows) use ($batch, $manage, $validator, $duplicates): void {
-            foreach ($rows as $row) {
-                DB::transaction(function () use ($batch, $manage, $validator, $duplicates, $row): void {
-                    $workspace = Workspace::query()->lockForUpdate()->find($batch->workspace_id);
-                    $membership = $workspace?->membershipFor($batch->uploader);
-                    if (! $membership || $membership->role === 'viewer') {
-                        throw new \RuntimeException('Import authorization revoked.');
-                    }
-                    $locked = ImportRow::query()->lockForUpdate()->find($row->id);
-                    if (! $locked || $locked->status === 'imported' || $locked->transaction_id) {
-                        return;
-                    }
-                    $data = $locked->normalized_data;
-                    if (! is_array($data)) {
-                        $locked->update(['status' => 'failed', 'error_message' => 'Row data invalid or missing.']);
+        try {
+            $batch->rows()->where('status', 'valid')->orderBy('id')->chunkById(config('imports.chunk_size'), function ($rows) use ($batch, $manage, $validator, $duplicates): void {
+                foreach ($rows as $row) {
+                    DB::transaction(function () use ($batch, $manage, $validator, $duplicates, $row): void {
+                        $workspace = Workspace::query()->lockForUpdate()->find($batch->workspace_id);
+                        $membership = $workspace?->membershipFor($batch->uploader);
+                        if (! $membership || $membership->role === 'viewer') {
+                            throw new ImportAuthorizationRevoked('Import authorization revoked.');
+                        }
+                        $locked = ImportRow::query()->lockForUpdate()->find($row->id);
+                        if (! $locked || $locked->status === 'imported' || $locked->transaction_id) {
+                            return;
+                        }
+                        $data = $locked->normalized_data;
+                        if (! is_array($data)) {
+                            $locked->update(['status' => 'failed', 'error_message' => 'Row data invalid or missing.']);
 
-                        return;
-                    }
-                    $error = $validator->validate($batch->workspace, $data);
-                    if ($error) {
-                        $locked->update(['status' => 'failed', 'error_message' => $error]);
+                            return;
+                        }
+                        $error = $validator->validate($batch->workspace, $data);
+                        if ($error) {
+                            $locked->update(['status' => 'failed', 'error_message' => $error]);
 
-                        return;
-                    }
-                    if ($duplicates->isDuplicate($batch->workspace, $data)) {
-                        $locked->update(['status' => 'skipped', 'error_message' => 'Duplicate transaction.']);
+                            return;
+                        }
+                        if ($duplicates->isDuplicate($batch->workspace, $data)) {
+                            $locked->update(['status' => 'skipped', 'error_message' => 'Duplicate transaction.']);
 
-                        return;
-                    }
-                    try {
-                        $transaction = $manage->save($batch->uploader, $batch->workspace, [...$data, 'source' => 'import', 'import_batch_id' => $batch->id]);
-                        $locked->update(['status' => 'imported', 'transaction_id' => $transaction->id, 'error_message' => null]);
-                    } catch (Throwable $e) {
-                        report($e);
-                        $locked->update(['status' => 'failed', 'error_message' => 'Transaction could not be imported.']);
-                    }
-                });
-            }
-        });
-        /** @var object{successful: int|string|null, failed: int|string|null, duplicate: int|string|null}|null $counts */
-        $counts = DB::table('import_rows')
-            ->where('import_batch_id', $batch->id)
-            ->selectRaw("count(*) filter (where status = 'imported') as successful, count(*) filter (where status in ('invalid','failed')) as failed, count(*) filter (where status in ('duplicate','skipped')) as duplicate")
-            ->first();
+                            return;
+                        }
+                        try {
+                            $transaction = $manage->save($batch->uploader, $batch->workspace, [...$data, 'source' => 'import', 'import_batch_id' => $batch->id]);
+                            $locked->update(['status' => 'imported', 'transaction_id' => $transaction->id, 'error_message' => null]);
+                        } catch (Throwable $e) {
+                            report($e);
+                            $locked->update(['status' => 'failed', 'error_message' => 'Transaction could not be imported.']);
+                        }
+                    });
+                }
+            });
+            /** @var object{successful: int|string|null, failed: int|string|null, duplicate: int|string|null}|null $counts */
+            $counts = DB::table('import_rows')
+                ->where('import_batch_id', $batch->id)
+                ->selectRaw("count(*) filter (where status = 'imported') as successful, count(*) filter (where status in ('invalid','failed')) as failed, count(*) filter (where status in ('duplicate','skipped')) as duplicate")
+                ->first();
 
-        $successful = (int) ($counts->successful ?? 0);
-        $failed = (int) ($counts->failed ?? 0);
-        $duplicate = (int) ($counts->duplicate ?? 0);
+            $successful = (int) ($counts->successful ?? 0);
+            $failed = (int) ($counts->failed ?? 0);
+            $duplicate = (int) ($counts->duplicate ?? 0);
 
-        $batch->update([
-            'successful_rows' => $successful,
-            'failed_rows' => $failed,
-            'duplicate_rows' => $duplicate,
-            'status' => $failed > 0 ? 'completed_with_errors' : 'completed',
-        ]);
+            $batch->update([
+                'successful_rows' => $successful,
+                'failed_rows' => $failed,
+                'duplicate_rows' => $duplicate,
+                'status' => $failed > 0 ? 'completed_with_errors' : 'completed',
+            ]);
+        } catch (ImportAuthorizationRevoked $exception) {
+            $batch->update(['status' => 'failed']);
+            report($exception);
+        }
+    }
+
+    public function failed(Throwable $exception): void
+    {
+        ImportBatch::query()
+            ->whereKey($this->batchId)
+            ->where('status', 'processing')
+            ->update(['status' => 'failed']);
+
+        report($exception);
     }
 }

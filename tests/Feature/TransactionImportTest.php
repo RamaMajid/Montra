@@ -77,6 +77,32 @@ test('member cannot access import batch from another workspace', function () {
         ->assertNotFound();
 });
 
+test('member cannot preview import batch from another workspace', function () {
+    $user1 = User::factory()->create();
+    $workspace1 = Workspace::factory()->create(['owner_id' => $user1->id]);
+    WorkspaceMember::factory()->create(['workspace_id' => $workspace1->id, 'user_id' => $user1->id, 'role' => 'owner']);
+
+    $user2 = User::factory()->create();
+    $workspace2 = Workspace::factory()->create(['owner_id' => $user2->id]);
+    WorkspaceMember::factory()->create(['workspace_id' => $workspace2->id, 'user_id' => $user2->id, 'role' => 'owner']);
+
+    $batch = ImportBatch::factory()->create([
+        'workspace_id' => $workspace1->id,
+        'uploaded_by' => $user1->id,
+        'status' => 'uploaded',
+    ]);
+
+    $this->actingAs($user2)
+        ->withSession(['active_workspace_id' => $workspace2->id])
+        ->put(route('imports.preview', $batch), ['mapping' => [
+            'type' => 0, 'description' => 1, 'amount' => 2, 'date' => 3,
+            'date_format' => 'Y-m-d', 'amount_format' => 'raw',
+        ]])
+        ->assertNotFound();
+
+    expect($batch->fresh()->status)->toBe('uploaded');
+});
+
 test('preview persists mapping and marks duplicate rows', function () {
     $user = User::factory()->create();
     $workspace = Workspace::factory()->create(['owner_id' => $user->id]);
@@ -133,6 +159,25 @@ test('preview persists mapping and marks duplicate rows', function () {
     $rows = $batch->rows()->orderBy('row_number')->get();
     expect($rows[0]->status)->toBe('duplicate')
         ->and($rows[1]->status)->toBe('valid');
+});
+
+test('process import marks batch failed when authorization is revoked during processing', function () {
+    $owner = User::factory()->create();
+    $workspace = Workspace::factory()->create(['owner_id' => $owner->id]);
+    WorkspaceMember::factory()->create(['workspace_id' => $workspace->id, 'user_id' => $owner->id, 'role' => 'owner']);
+    $member = User::factory()->create();
+    $membership = WorkspaceMember::factory()->create(['workspace_id' => $workspace->id, 'user_id' => $member->id, 'role' => 'member']);
+    $batch = ImportBatch::factory()->create(['workspace_id' => $workspace->id, 'uploaded_by' => $member->id, 'status' => 'queued']);
+    ImportRow::factory()->create(['import_batch_id' => $batch->id, 'status' => 'valid']);
+    $membership->update(['role' => 'viewer']);
+
+    (new ProcessImportBatch($batch->id))->handle(
+        app(ManageTransaction::class),
+        app(ImportRowValidator::class),
+        app(TransactionDuplicateDetector::class)
+    );
+
+    expect($batch->fresh()->status)->toBe('failed');
 });
 
 test('process import batch creates transactions and leaves balance source intact', function () {

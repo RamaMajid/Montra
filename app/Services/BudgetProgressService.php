@@ -19,7 +19,8 @@ class BudgetProgressService
             ->where('workspace_id', $budget->workspace_id)
             ->where('type', 'expense')
             ->whereNull('deleted_at')
-            ->whereBetween('transaction_date', [$budget->period_start->format('Y-m-d'), $budget->period_end->format('Y-m-d')])
+            ->whereDate('transaction_date', '>=', $budget->period_start->format('Y-m-d'))
+            ->whereDate('transaction_date', '<=', $budget->period_end->format('Y-m-d'))
             ->groupBy('category_id')
             ->pluck('actual', 'category_id')
             ->all();

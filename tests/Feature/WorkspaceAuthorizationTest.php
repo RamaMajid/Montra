@@ -117,7 +117,7 @@ it('prevents transferring family workspace ownership to self or non-member', fun
     $unrelatedMember = WorkspaceMember::factory()->create(['workspace_id' => $otherFamily->id]);
 
     $this->actingAs($owner)->post("/workspaces/{$family->id}/members/{$ownerMember->id}/transfer-ownership")->assertForbidden();
-    $this->actingAs($owner)->post("/workspaces/{$family->id}/members/{$unrelatedMember->id}/transfer-ownership")->assertForbidden();
+    $this->actingAs($owner)->post("/workspaces/{$family->id}/members/{$unrelatedMember->id}/transfer-ownership")->assertNotFound();
 });
 
 it('blocks account deletion when user owns family workspace with remaining members', function () {

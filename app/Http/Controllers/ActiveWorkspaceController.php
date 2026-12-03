@@ -11,13 +11,15 @@ class ActiveWorkspaceController extends Controller
     public function __invoke(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'workspace_id' => ['required', 'integer', 'exists:workspaces,id'],
+            'workspace_id' => ['required', 'integer'],
         ]);
 
-        /** @var Workspace $workspace */
-        $workspace = Workspace::query()->findOrFail((int) $validated['workspace_id']);
+        $workspace = Workspace::query()
+            ->whereKey((int) $validated['workspace_id'])
+            ->whereHas('members', fn ($query) => $query->where('user_id', $request->user()->id))
+            ->first();
 
-        if (! $workspace->membershipFor($request->user())) {
+        if (! $workspace) {
             abort(404);
         }
 

@@ -25,25 +25,28 @@ class SavingsGoalService
      *     status: string
      * }
      */
-    public function calculateProgress(SavingsGoal $goal, ?int $preloadedContributions = null): array
+    public function calculateProgress(SavingsGoal $goal, ?string $preloadedContributions = null): array
     {
-        $target = $goal->target_amount;
-        $total = $preloadedContributions ?? AccountBalanceService::parseBigInt(
-            $goal->contributions()->sum('amount')
-        );
+        $target = (string) $goal->target_amount;
+        $total = $preloadedContributions ?? '0';
+        if ($preloadedContributions === null) {
+            $goal->contributions()->pluck('amount')->each(function (mixed $amount) use (&$total): void {
+                $total = AccountBalanceService::addDecimal($total, (string) $amount);
+            });
+        }
 
-        $remaining = $total >= $target ? 0 : AccountBalanceService::sub($target, $total);
-        $isCompleted = $total >= $target;
+        $isCompleted = AccountBalanceService::compareDecimal($total, $target) >= 0;
+        $remaining = $isCompleted ? '0' : AccountBalanceService::subtractDecimal($target, $total);
 
         $percentage = '0';
-        if ($target > 0) {
-            $percentage = $this->analyticsService->percentage($total, $target) ?? '0';
+        if ($target !== '0') {
+            $percentage = $this->analyticsService->percentageDecimal($total, $target) ?? '0';
         }
 
         return [
-            'target_amount' => (string) $target,
-            'total_contributions' => (string) $total,
-            'remaining_amount' => (string) $remaining,
+            'target_amount' => $target,
+            'total_contributions' => $total,
+            'remaining_amount' => $remaining,
             'progress_percentage' => $percentage,
             'is_completed' => $isCompleted,
             'status' => $goal->status,
@@ -62,17 +65,22 @@ class SavingsGoalService
             return [];
         }
 
-        $sums = DB::table('goal_contributions')
-            ->selectRaw('savings_goal_id, COALESCE(SUM(amount), 0) as total')
+        $sums = [];
+        DB::table('goal_contributions')
+            ->select(['savings_goal_id', 'amount'])
             ->whereIn('savings_goal_id', $goals->pluck('id'))
-            ->groupBy('savings_goal_id')
-            ->pluck('total', 'savings_goal_id')
-            ->all();
+            ->get()
+            ->each(function (object $contribution) use (&$sums): void {
+                $goalId = (int) $contribution->savings_goal_id;
+                $sums[$goalId] = AccountBalanceService::addDecimal(
+                    $sums[$goalId] ?? '0',
+                    (string) $contribution->amount,
+                );
+            });
 
         $results = [];
         foreach ($goals as $goal) {
-            $total = AccountBalanceService::parseBigInt($sums[$goal->id] ?? 0);
-            $results[$goal->id] = $this->calculateProgress($goal, $total);
+            $results[$goal->id] = $this->calculateProgress($goal, $sums[$goal->id] ?? '0');
         }
 
         return $results;
@@ -88,11 +96,14 @@ class SavingsGoalService
             return;
         }
 
-        $total = AccountBalanceService::parseBigInt($goal->contributions()->sum('amount'));
+        $total = '0';
+        $goal->contributions()->pluck('amount')->each(function (mixed $amount) use (&$total): void {
+            $total = AccountBalanceService::addDecimal($total, (string) $amount);
+        });
 
-        if ($total >= $goal->target_amount && $goal->status !== 'completed') {
+        if (AccountBalanceService::compareDecimal($total, (string) $goal->target_amount) >= 0 && $goal->status !== 'completed') {
             $goal->update(['status' => 'completed']);
-        } elseif ($total < $goal->target_amount && $goal->status === 'completed') {
+        } elseif (AccountBalanceService::compareDecimal($total, (string) $goal->target_amount) < 0 && $goal->status === 'completed') {
             $goal->update(['status' => 'active']);
         }
     }
@@ -113,16 +124,18 @@ class SavingsGoalService
         $goals = $workspace->savingsGoals()->get();
         $progress = $this->calculateMany($goals);
 
-        $totalTarget = 0;
-        $totalSaved = 0;
+        $totalTarget = '0';
+        $totalSaved = '0';
         $activeCount = 0;
         $completedCount = 0;
 
         foreach ($goals as $goal) {
             if ($goal->status !== 'archived') {
-                $totalTarget = AccountBalanceService::add($totalTarget, $goal->target_amount);
-                $saved = AccountBalanceService::parseBigInt($progress[$goal->id]['total_contributions'] ?? 0);
-                $totalSaved = AccountBalanceService::add($totalSaved, $saved);
+                $totalTarget = AccountBalanceService::addDecimal($totalTarget, $goal->target_amount);
+                $totalSaved = AccountBalanceService::addDecimal(
+                    $totalSaved,
+                    $progress[$goal->id]['total_contributions'] ?? '0',
+                );
 
                 if ($goal->status === 'completed') {
                     $completedCount++;
@@ -133,7 +146,7 @@ class SavingsGoalService
         }
 
         return [
-            'total_goals' => $goals->count(),
+            'total_goals' => $goals->where('status', '!=', 'archived')->count(),
             'active_goals' => $activeCount,
             'completed_goals' => $completedCount,
             'total_target_amount' => (string) $totalTarget,
