@@ -1,6 +1,8 @@
 <?php
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Vite;
+use Illuminate\Support\HtmlString;
 use Tests\Concurrency\ConcurrencyTestCase;
 use Tests\TestCase;
 
@@ -17,6 +19,14 @@ use Tests\TestCase;
 
 pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)
+    ->beforeEach(function (): void {
+        Vite::shouldReceive('__invoke')->andReturn(new HtmlString(''));
+        Vite::shouldReceive('fonts')->andReturn(new HtmlString(''));
+        Vite::shouldReceive('reactRefresh')->andReturn(new HtmlString(''));
+        Vite::shouldReceive('preloadedAssets')->andReturn([]);
+        Vite::shouldReceive('isRunningHot')->andReturn(false);
+        Vite::shouldReceive('toHtml')->andReturn(new HtmlString(''));
+    })
     ->in('Feature');
 
 pest()->extend(ConcurrencyTestCase::class)
