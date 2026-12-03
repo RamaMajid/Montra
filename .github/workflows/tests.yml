@@ -32,8 +32,9 @@ jobs:
 
       - name: Create CI environment and application key
         run: |
-          touch .env
+          printf 'APP_KEY=\n' > .env
           php artisan key:generate --force
+          grep -Eq '^APP_KEY=base64:.+' .env
 
       - name: Run Pint
         run: vendor/bin/pint --parallel --test
@@ -74,8 +75,9 @@ jobs:
 
       - name: Create CI environment and application key for Wayfinder
         run: |
-          touch .env
+          printf 'APP_KEY=\n' > .env
           php artisan key:generate --force
+          grep -Eq '^APP_KEY=base64:.+' .env
 
       - name: Generate Wayfinder modules
         run: php artisan wayfinder:generate --with-form --no-interaction
@@ -88,6 +90,8 @@ jobs:
 
       - name: Run frontend tests
         run: npm run test
+        env:
+          LARAVEL_BYPASS_ENV_CHECK: '1'
 
       - name: Build frontend
         run: npm run build
