@@ -1,0 +1,196 @@
+name: tests
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, dom, fileinfo, curl, intl, zip, pdo_sqlite
+          tools: composer:v2
+          coverage: none
+          ini-values: post_max_size=256M
+
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Run Pint
+        run: vendor/bin/pint --parallel --test
+
+      - name: Run PHPStan
+        run: vendor/bin/phpstan analyse
+
+      - name: Run backend tests
+        run: php artisan test
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Run frontend checks
+        run: npm run check
+
+      - name: Run TypeScript checks
+        run: npm run types:check
+
+      - name: Run frontend tests
+        run: npm run test
+
+      - name: Build frontend
+        run: npm run build
+
+  playwright:
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    env:
+      CI_EXECUTION_CONTEXT: github-actions
+      APP_ENV: testing
+      APP_DEBUG: 'false'
+      APP_URL: http://127.0.0.1:8000
+      DB_CONNECTION: pgsql
+      DB_HOST: 127.0.0.1
+      DB_PORT: '5432'
+      DB_DATABASE: montra_ci
+      DB_USERNAME: montra_ci
+      DB_PASSWORD: montra_ci_password
+      CACHE_STORE: array
+      SESSION_DRIVER: file
+      MAIL_MAILER: array
+      FILESYSTEM_DISK: local
+      IMPORT_DISK: local
+      QUEUE_CONNECTION: database
+      PLAYWRIGHT_BASE_URL: http://127.0.0.1:8000
+      PLAYWRIGHT_LOGIN_EMAIL: e2e-ci@montra.test
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: montra_ci
+          POSTGRES_USER: montra_ci
+          POSTGRES_PASSWORD: montra_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, dom, fileinfo, curl, intl, zip, pgsql, pdo_pgsql
+          tools: composer:v2
+          coverage: none
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Generate CI-only login password
+        run: echo "MONTRA_DEV_USER_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
+
+      - name: Create CI environment file
+        run: touch .env
+
+      - name: Generate application key
+        run: php artisan key:generate --force
+
+      - name: Validate CI Playwright environment
+        run: npx playwright test --config=playwright.ci.config.ts --list
+
+      - name: Wait for PostgreSQL
+        run: |
+          for attempt in {1..30}; do
+            if pg_isready -h 127.0.0.1 -p 5432 -U montra_ci -d montra_ci; then
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
+
+      - name: Run database migrations
+        run: php artisan migrate --force
+
+      - name: Provision CI Playwright fixtures
+        run: php artisan ci:provision-e2e
+
+      - name: Build frontend assets
+        run: npm run build
+
+      - name: Start Laravel server
+        run: |
+          php artisan serve --host=127.0.0.1 --port=8000 > storage/logs/ci-server.log 2>&1 &
+          for attempt in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:8000/up > /dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat storage/logs/ci-server.log
+          exit 1
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright Phase 0-8 suite
+        run: npx playwright test --config=playwright.ci.config.ts
+
+      - name: Remove authentication state before artifact upload
+        if: failure()
+        run: rm -f playwright-results/auth.json
+
+      - name: Upload Playwright failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: playwright-failure-artifacts
+          path: |
+            playwright-report/**
+            playwright-results/**
+            storage/logs/ci-server.log
+          retention-days: 7
+          if-no-files-found: warn
