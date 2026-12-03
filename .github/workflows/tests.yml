@@ -30,6 +30,11 @@ jobs:
       - name: Install Composer dependencies
         run: composer install --no-interaction --prefer-dist --no-progress
 
+      - name: Create CI environment and application key
+        run: |
+          touch .env
+          php artisan key:generate --force
+
       - name: Run Pint
         run: vendor/bin/pint --parallel --test
 
@@ -55,6 +60,25 @@ jobs:
 
       - name: Install npm dependencies
         run: npm ci
+
+      - name: Setup PHP for Wayfinder
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, dom, fileinfo, curl, intl, zip, pdo_sqlite
+          tools: composer:v2
+          coverage: none
+
+      - name: Install Composer dependencies for Wayfinder
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Create CI environment and application key for Wayfinder
+        run: |
+          touch .env
+          php artisan key:generate --force
+
+      - name: Generate Wayfinder modules
+        run: php artisan wayfinder:generate --with-form --no-interaction
 
       - name: Run frontend checks
         run: npm run check
