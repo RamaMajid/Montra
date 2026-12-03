@@ -17,9 +17,14 @@ use App\Http\Controllers\WorkspaceInvitationController;
 use App\Http\Controllers\WorkspaceMemberController;
 use App\Http\Middleware\EnsureActiveWorkspace;
 use App\Services\ReportService;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
-Route::inertia('/', 'welcome')->name('home');
+Route::get('/', function (Request $request) {
+    return $request->user()
+        ? redirect()->route('dashboard')
+        : redirect()->route('login');
+})->name('home');
 
 Route::middleware(['auth', 'verified', EnsureActiveWorkspace::class])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
@@ -42,7 +47,7 @@ Route::middleware(['auth', 'verified', EnsureActiveWorkspace::class])->group(fun
     Route::delete('workspaces/{workspace}/members/{member}', [WorkspaceMemberController::class, 'destroy'])->name('workspaces.members.destroy');
 
     // Workspace invitations
-    Route::post('workspaces/{workspace}/invitations', [WorkspaceInvitationController::class, 'store'])->name('workspaces.invitations.store');
+    Route::post('workspaces/{workspace}/invitations', [WorkspaceInvitationController::class, 'store'])->middleware('throttle:workspace-invitations')->name('workspaces.invitations.store');
     Route::delete('workspaces/{workspace}/invitations/{invitation}', [WorkspaceInvitationController::class, 'destroy'])->name('workspaces.invitations.destroy');
     Route::get('invitations/{token}/accept', [WorkspaceInvitationController::class, 'show'])->name('invitations.accept');
     Route::post('invitations/{token}/accept', [WorkspaceInvitationController::class, 'accept'])->middleware('throttle:10,1')->name('invitations.confirm');

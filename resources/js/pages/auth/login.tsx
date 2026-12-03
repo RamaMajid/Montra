@@ -29,6 +29,15 @@ export default function Login({ status, canResetPassword }: Props) {
                 {({ processing, errors }) => (
                     <>
                         <div className="grid gap-6">
+                            {Object.keys(errors).length > 0 && (
+                                <div
+                                    role="alert"
+                                    aria-live="polite"
+                                    className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+                                >
+                                    Unable to log in with these credentials.
+                                </div>
+                            )}
                             <div className="grid gap-2">
                                 <Label htmlFor="email">Email address</Label>
                                 <Input
