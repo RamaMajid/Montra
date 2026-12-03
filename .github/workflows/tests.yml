@@ -162,10 +162,12 @@ jobs:
         run: echo "MONTRA_DEV_USER_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
 
       - name: Create CI environment file
-        run: touch .env
+        run: printf 'APP_KEY=\n' > .env
 
       - name: Generate application key
-        run: php artisan key:generate --force
+        run: |
+          php artisan key:generate --force
+          grep -Eq '^APP_KEY=base64:.+' .env
 
       - name: Validate CI Playwright environment
         run: npx playwright test --config=playwright.ci.config.ts --list
@@ -189,6 +191,13 @@ jobs:
       - name: Build frontend assets
         run: npm run build
 
+      - name: Verify frontend build manifest
+        run: |
+          if [ ! -s public/build/manifest.json ]; then
+            echo 'Frontend build manifest missing or empty: public/build/manifest.json'
+            exit 1
+          fi
+
       - name: Start Laravel server
         run: |
           php artisan serve --host=127.0.0.1 --port=8000 > storage/logs/ci-server.log 2>&1 &
@@ -203,6 +212,24 @@ jobs:
 
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
+
+      - name: Smoke check login endpoint
+        run: |
+          if ! curl --fail --silent --show-error http://127.0.0.1:8000/login > /dev/null; then
+            echo 'GET /login failed. Recent sanitized Laravel logs:'
+            redact_logs() {
+              sed -E \
+                -e 's/(APP_KEY|DB_PASSWORD|MONTRA_DEV_USER_PASSWORD|PASSWORD|TOKEN|SECRET|COOKIE|AUTHORIZATION)([=:][^[:space:]]*)/\1=[REDACTED]/Ig' \
+                -e 's/(password|token|secret|cookie|authorization)(["'"']?[[:space:]]*:[[:space:]]*["'"']?)[^,"'"'"'[:space:]]+/\1\2[REDACTED]/Ig'
+            }
+            if [ -f storage/logs/laravel.log ]; then
+              tail -n 100 storage/logs/laravel.log | redact_logs
+            fi
+            if [ -f storage/logs/ci-server.log ]; then
+              tail -n 100 storage/logs/ci-server.log | redact_logs
+            fi
+            exit 1
+          fi
 
       - name: Run Playwright Phase 0-8 suite
         run: npx playwright test --config=playwright.ci.config.ts
